@@ -345,8 +345,12 @@ function loadScript(src, globalName) {
 async function boot() {
   let step = 'Библиотеки';
   try {
-    await loadScript('./tf.min.js', 'tf');          // строго первой
-    await loadScript('./coco-ssd.min.js', 'cocoSsd');
+    const cdn = 'https://cdn.jsdelivr.net/npm/';
+    // Сначала локальный файл, при неудаче та же версия из CDN. tf строго первой.
+    await loadScript('./tf.min.js', 'tf')
+      .catch(() => loadScript(cdn + '@tensorflow/tfjs@4.22.0/dist/tf.min.js', 'tf'));
+    await loadScript('./coco-ssd.min.js', 'cocoSsd')
+      .catch(() => loadScript(cdn + '@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js', 'cocoSsd'));
     step = 'Камера';
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('нужен HTTPS и Chrome или Safari');
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
@@ -364,63 +368,7 @@ boot();
 </script>
 </body>
 </html>
-ar, profiles[2].ar) >= CFG.minRatio ? bodySim(feat, profiles[2]) : 0;
-      if (Math.max(s1, s2) < CFG.bodyThreshold) return { player: null, uncertain: false };
-      if (Math.abs(s1 - s2) < CFG.ambiguityMargin) return { player: null, uncertain: true };
-      return { player: s1 > s2 ? 1 : 2, uncertain: false };
-    }
-    async function register(id) {
-      if (busy) return;
-      busy = true;
-      try {
-        const { people, dataUrl } = await grabFrame();
-        if (!people.length) { $('st' + id).textContent = 'НЕ НАЙДЕН'; return; }
-        people.sort((a, b) => (b.w * b.h) - (a.w * a.h));
-        profiles[id] = describe(people[0]);
-        const im = $('img' + id);
-        im.src = dataUrl;
-        im.classList.remove('hidden');
-        $('st' + id).textContent = 'СОХРАНЕНО';
-        $('startBtn').disabled = !(profiles[1] && profiles[2]);
-      } finally { busy = false; }
-    }
-    function updateHeader() {
-      $('topBar').textContent = `И1 ${scores[1]} : ${scores[2]} И2  ·  ${String(Math.floor(remSec / 60)).padStart(2, '0')}:${String(remSec % 60).padStart(2, '0')}`;
-    }
-    function startRound() {
-      scores = { 1: 0, 2: 0 }; remSec = CFG.roundSec; shots = [];
-      $('regPanel').classList.add('hidden'); $('resPanel').classList.add('hidden');
-      $('matchPanel').classList.remove('hidden'); $('stage').classList.remove('hidden');
-      updateHeader();
-      clearInterval(timerId);
-      timerId = setInterval(() => { if (--remSec <= 0) { remSec = 0; finishRound(); } else updateHeader(); }, 1000);
-    }
-    async function shoot() {
-      if (busy || cooling) return;
-      busy = true; cooling = true;
-      $('shootBtn').disabled = true; $('shootBtn').textContent = 'ПЕРЕЗАРЯДКА…';
-      $('flash').style.opacity = '1';
-      setTimeout(() => { $('flash').style.opacity = '0'; }, 120);
-      setTimeout(() => { cooling = false; $('shootBtn').disabled = false; $('shootBtn').textContent = 'СНИМАТЬ'; }, CFG.cooldownMs);
-      try {
-        const { people, dataUrl } = await grabFrame();
-        const seen = new Set(); let uncertain = false;
-        for (const box of people) {
-          const id = identify(describe(box));
-          if (id.player) seen.add(id.player);
-          if (id.uncertain) uncertain = true;
-        }
-        const other = shooter === 1 ? 2 : 1;
-        let msg = 'МИМО';
-        if (seen.size === 2) msg = 'ДВОЙНАЯ ЗАСВЕТКА';
-        else if (seen.has(other)) { scores[shooter] += 1; msg = '+1 БАЛЛ'; }
-        else if (seen.has(shooter)) msg = 'ТОЛЬКО ВЫ';
-        else if (uncertain) msg = 'НЕ РАЗОБРАТЬ';
-        updateHeader(); toast(msg); shots.unshift({ dataUrl, msg });
-      } finally { busy = false; }
-    }
-    function finishRound() {
-      clearInterval(timerId);
+rInterval(timerId);
       $('matchPanel').classList.add('hidden'); $('stage').classList.add('hidden'); $('resPanel').classList.remove('hidden');
       $('winner').textContent = scores[1] > scores[2] ? 'ПОБЕДИЛ ИГРОК 1' : scores[2] > scores[1] ? 'ПОБЕДИЛ ИГРОК 2' : 'НИЧЬЯ';
       $('finalScore').textContent = `СЧЁТ: ${scores[1]} : ${scores[2]}`;
