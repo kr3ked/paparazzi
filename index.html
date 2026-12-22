@@ -368,37 +368,3 @@ boot();
 </script>
 </body>
 </html>
-rInterval(timerId);
-      $('matchPanel').classList.add('hidden'); $('stage').classList.add('hidden'); $('resPanel').classList.remove('hidden');
-      $('winner').textContent = scores[1] > scores[2] ? 'ПОБЕДИЛ ИГРОК 1' : scores[2] > scores[1] ? 'ПОБЕДИЛ ИГРОК 2' : 'НИЧЬЯ';
-      $('finalScore').textContent = `СЧЁТ: ${scores[1]} : ${scores[2]}`;
-      $('gallery').innerHTML = shots.map((s) => `<div class="shot"><img src="${s.dataUrl}" alt="" /><span>${s.msg}</span></div>`).join('');
-    }
-    async function boot() {
-      try {
-        video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-        model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
-        $('cap1').disabled = false; $('cap2').disabled = false;
-        $('topBar').textContent = 'ПАПАРАЦЦИ — РЕГИСТРАЦИЯ';
-  } catch (e) { $('topBar').textContent = 'ОШИБКА: ' + (e && e.message ? e.message : e); }
-    }
-    $('cap1').onclick = () => register(1);
-    $('cap2').onclick = () => register(2);
-    $('startBtn').onclick = startRound;
-    $('shootBtn').onclick = shoot;
-    $('stopBtn').onclick = finishRound;
-    $('rematchBtn').onclick = startRound;
-    $('newPlayersBtn').onclick = () => {
-      profiles = { 1: null, 2: null };
-      $('img1').classList.add('hidden'); $('img2').classList.add('hidden');
-      $('st1').textContent = 'НЕ СНЯТ'; $('st2').textContent = 'НЕ СНЯТ';
-      $('startBtn').disabled = true;
-      $('resPanel').classList.add('hidden'); $('stage').classList.remove('hidden'); $('regPanel').classList.remove('hidden');
-      $('topBar').textContent = 'ПАПАРАЦЦИ — РЕГИСТРАЦИЯ';
-    };
-    $('turn1').onclick = () => { shooter = 1; $('turn1').classList.add('active'); $('turn2').classList.remove('active'); };
-    $('turn2').onclick = () => { shooter = 2; $('turn2').classList.add('active'); $('turn1').classList.remove('active'); };
-    boot();
-  </script>
-</body>
-</html>
