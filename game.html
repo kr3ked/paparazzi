@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Папарацци</title>
+<style>
+* { box-sizing: border-box; font-family: 'Oswald', 'Arial Narrow', -apple-system, BlinkMacSystemFont, sans-serif; }
+:root { --paper: #EDE6D6; --ink: #141413; --red: #C82D26; --viewfinder: #090908; color-scheme: light; }
+html, body { margin: 0; min-height: 100%; color: var(--ink); background: var(--paper) repeating-linear-gradient(0deg, rgba(20,20,19,.03) 0 1px, transparent 1px 5px); }
+body { text-align: center; overflow-x: hidden; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+header { min-height: 44px; padding: 10px 12px; border-bottom: 2px solid var(--ink); font-size: 16px; font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+button { appearance: none; -webkit-appearance: none; touch-action: manipulation; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper); color: var(--ink); padding: 10px; font-size: 15px; font-weight: 700; text-transform: uppercase; cursor: pointer; flex: 1; }
+button.active { background: var(--ink); color: var(--paper); }
+button:disabled { opacity: .4; }
+button.primary { width: 100%; min-height: 50px; background: var(--red); border-color: var(--red); color: #fff; font-size: 18px; }
+#stage { position: relative; width: calc(100% - 20px); max-width: 500px; height: 46vh; height: 46dvh; min-height: 260px; margin: 8px auto 0; overflow: hidden; background: var(--viewfinder); border: 2px solid var(--ink); }
+/* contain: игрок видит ровно тот кадр, который анализируется */
+#video { width: 100%; height: 100%; display: block; object-fit: contain; }
+#stage::before { content: "+"; position: absolute; inset: 14px; z-index: 2; pointer-events: none; display: flex; align-items: center; justify-content: center; color: #fff; font: 32px monospace;
+  --c: linear-gradient(#fff, #fff);
+  background: var(--c) left top/26px 2px, var(--c) left top/2px 26px, var(--c) right top/26px 2px, var(--c) right top/2px 26px, var(--c) left bottom/26px 2px, var(--c) left bottom/2px 26px, var(--c) right bottom/26px 2px, var(--c) right bottom/2px 26px;
+  background-repeat: no-repeat; }
+#stage::after { content: "● REC"; position: absolute; top: 22px; right: 26px; z-index: 3; color: var(--red); font: 700 13px monospace; }
+#flash { position: absolute; inset: 0; z-index: 4; background: #fff; opacity: 0; pointer-events: none; transition: opacity .12s; }
+#toast { position: absolute; z-index: 5; left: 18px; right: 18px; bottom: 22px; padding: 10px; background: var(--paper); color: var(--red); border: 2px solid var(--red); font-weight: 700; }
+.panel { max-width: 520px; margin: 0 auto; padding: 10px; }
+.row { display: flex; gap: 8px; margin-bottom: 8px; }
+.card { flex: 1; min-width: 0; padding: 8px; border: 2px solid var(--ink); }
+.card b { display: block; text-transform: uppercase; }
+.card img { width: 100%; height: 112px; object-fit: contain; background: var(--viewfinder); border: 3px solid #fff; }
+.card div { padding: 4px 0; font-size: 14px; font-weight: 700; }
+.card button { width: 100%; }
+#shootBtn { display: block; flex: none; width: 78px; height: 78px; margin: 10px auto 6px; padding: 0; border-radius: 50%; background: #fff; border: 3px solid var(--ink); box-shadow: inset 0 0 0 5px #fff, inset 0 0 0 7px var(--ink); }
+#shootBtn:active:enabled { transform: scale(.93); }
+#shootBtn:disabled { opacity: .35; cursor: default; }
+#shootState { min-height: 22px; margin-bottom: 8px; font-weight: 700; }
+button:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+#gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; margin-top: 16px; }
+.shot { position: relative; padding: 6px 6px 40px; background: #fff; border: 1px solid #CFC8B8; transform: rotate(-2deg); }
+.shot:nth-child(even) { transform: rotate(2deg); }
+.shot img { width: 100%; height: 150px; display: block; object-fit: contain; background: var(--viewfinder); filter: grayscale(.65) contrast(1.1); }
+.shot span { position: absolute; left: 4px; right: 4px; bottom: 6px; transform: rotate(-3deg); border: 2px solid var(--red); color: var(--red); font-size: 12px; font-weight: 700; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header id="topBar" aria-live="polite">ПАПАРАЦЦИ — ЗАГРУЗКА…</header>
+<div id="stage">
+  <video id="video" playsinline autoplay muted></video>
+  <div id="flash"></div>
+  <div id="toast" class="hidden" role="status"></div>
+</div>
+
+<div id="regPanel" class="panel">
+  <div class="row">
+    <div class="card"><b>Игрок 01</b><img id="img1" class="hidden" alt="Эталон игрока 1"><div id="st1">НЕ СНЯТ</div><button id="cap1" disabled>Снять И1</button></div>
+    <div class="card"><b>Игрок 02</b><img id="img2" class="hidden" alt="Эталон игрока 2"><div id="st2">НЕ СНЯТ</div><button id="cap2" disabled>Снять И2</button></div>
+  </div>
+  <button id="startBtn" class="primary" disabled>Начать раунд · 02:00</button>
+</div>
+
+<div id="matchPanel" class="panel hidden">
+  <div class="row">
+    <button id="turn1">Фотограф 01</button>
+    <button id="turn2">Фотограф 02</button>
+  </div>
+  <button id="shootBtn" aria-label="Снимать"></button>
+  <div id="shootState"></div>
+  <button id="stopBtn" style="width:100%">Завершить раунд</button>
+</div>
+
+<div id="resPanel" class="panel hidden">
+  <h3 id="winner"></h3>
+  <div id="finalScore"></div>
+  <div class="row">
+    <button id="newPlayersBtn">Новые игроки</button>
+    <button id="rematchBtn" class="primary">Реванш</button>
+  </div>
+  <div id="gallery"></div>
+</div>
+
+<canvas id="work" class="hidden"></canvas>
+
+<script>
+'use strict';
+const CFG = { minScore: 0.45, bodyThreshold: 0.62, ambiguity: 0.08, minRatio: 0.25, edge: 0.02, roundMs: 120000, cooldownMs: 2500 };
+const $ = (id) => document.getElementById(id);
+const video = $('video'), work = $('work');
+const ctx = work.getContext('2d', { willReadFrequently: true });
+const MSG = { hit: '+1 БАЛЛ', double: 'ДВОЙНАЯ ЗАСВЕТКА', self: 'ТОЛЬКО ВЫ', unsure: 'НЕ РАЗОБРАТЬ', miss: 'МИМО' };
+
+/* ---------- Состояние матча и транспорт ---------- */
+const freshState = (matchId = 0, phase = 'reg', endsAt = 0) =>
+  ({ matchId, phase, endsAt, scores: { 1: 0, 2: 0 }, locked: { 1: false, 2: false } });
+
+// Чистая функция: на двух телефонах одинаковые события дают одинаковое состояние.
+function reduce(s, e) {
+  if (e.type === 'start') return freshState(e.matchId, 'match', e.endsAt);
+  if (e.type === 'reset') return freshState();
+  if (e.matchId !== s.matchId || s.phase !== 'match') return s;
+  if (e.type === 'finish') return { ...s, phase: 'results' };
+  if (e.type === 'shot' && e.outcome === 'hit' && !s.locked[e.player]) {
+    return { ...s,
+      scores: { ...s.scores, [e.player]: s.scores[e.player] + 1 },
+      locked: { ...s.locked, [e.player]: true } };
+  }
+  return s;
+}
+
+// Для двух телефонов замените на транспорт с тем же интерфейсом (WebSocket, WebRTC),
+// где сервер или телефон-хост рассылает события обоим в едином порядке.
+const transport = {
+  listener: null,
+  subscribe(fn) { this.listener = fn; },
+  send(event) { this.listener(event); }
+};
+
+let state = freshState();
+let model = null, profiles = { 1: null, 2: null }, shooter = 1, shots = [];
+let busy = false, coolUntil = { 1: 0, 2: 0 }, timerId = null, toastId = null;
+
+transport.subscribe((event) => {
+  const prev = state;
+  state = reduce(state, event);
+  if (state === prev) return;
+  if (state.phase === 'match' && prev.matchId !== state.matchId) {
+    shots = []; shooter = 1; coolUntil = { 1: 0, 2: 0 };
+    clearInterval(timerId);
+    timerId = setInterval(tick, 200);
+  }
+  if (state.phase !== 'match') clearInterval(timerId);
+  render();
+  if (state.phase === 'match' && state.locked[1] && state.locked[2]) {
+    const matchId = state.matchId;
+    setTimeout(() => transport.send({ type: 'finish', matchId }), 1200);
+  }
+});
+
+/* ---------- Интерфейс ---------- */
+function render() {
+  const { phase, scores } = state;
+  $('regPanel').classList.toggle('hidden', phase !== 'reg');
+  $('matchPanel').classList.toggle('hidden', phase !== 'match');
+  $('resPanel').classList.toggle('hidden', phase !== 'results');
+  $('stage').classList.toggle('hidden', phase === 'results');
+  if (phase === 'reg') {
+    $('topBar').textContent = model ? 'ПАПАРАЦЦИ — РЕГИСТРАЦИЯ' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…';
+  } else {
+    const sec = Math.max(0, Math.ceil((state.endsAt - Date.now()) / 1000));
+    const time = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+    $('topBar').textContent = `И1 ${scores[1]} : ${scores[2]} И2` + (phase === 'match' ? ` · ${time}` : ' · ФИНАЛ');
+  }
+  if (phase === 'match') renderShutter();
+  if (phase === 'results') {
+    $('winner').textContent = scores[1] > scores[2] ? 'ПОБЕДИЛ ИГРОК 1' : scores[2] > scores[1] ? 'ПОБЕДИЛ ИГРОК 2' : 'НИЧЬЯ';
+    $('finalScore').textContent = `СЧЁТ: ${scores[1]} : ${scores[2]}`;
+    $('gallery').innerHTML = shots.map((s) =>
+      `<div class="shot"><img src="${s.dataUrl}" alt="Кадр"><span>И${s.player}: ${MSG[s.outcome]}</span></div>`).join('');
+  }
+}
+
+function renderShutter() {
+  const locked = state.locked[shooter], cooling = Date.now() < coolUntil[shooter];
+  $('shootBtn').disabled = locked || cooling || busy;
+  $('shootState').textContent = locked ? 'СОПЕРНИК ПОЙМАН — ЗАТВОР ЗАКРЫТ' : busy ? 'ПРОЯВЛЯЕМ…' : cooling ? 'ПЕРЕЗАРЯДКА…' : 'ГОТОВ К СЪЁМКЕ';
+  $('turn1').classList.toggle('active', shooter === 1);
+  $('turn2').classList.toggle('active', shooter === 2);
+}
+
+function tick() {
+  if (Date.now() >= state.endsAt) transport.send({ type: 'finish', matchId: state.matchId });
+  else render();
+}
+
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').classList.remove('hidden');
+  clearTimeout(toastId);
+  toastId = setTimeout(() => $('toast').classList.add('hidden'), 1300);
+}
+
+/* ---------- Распознавание ---------- */
+function rgbToHsv(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  return [h, max === 0 ? 0 : d / max, max];
+}
+
+function partHist(box, top, height) {
+  const x = Math.min(work.width - 1, Math.floor((box.x + box.w * 0.2) * work.width));
+  const y = Math.min(work.height - 1, Math.floor((box.y + box.h * top) * work.height));
+  const w = Math.max(1, Math.min(work.width - x, Math.floor(box.w * 0.6 * work.width)));
+  const h = Math.max(1, Math.min(work.height - y, Math.floor(box.h * height * work.height)));
+  const data = ctx.getImageData(x, y, w, h).data;
+  // 108 цветовых корзин и 4 для чёрного, серого и белого (у них оттенок случаен)
+  const hist = new Array(112).fill(0);
+  let count = 0;
+  for (let i = 0; i < data.length; i += 16) {
+    const [hue, s, v] = rgbToHsv(data[i], data[i + 1], data[i + 2]);
+    const bin = s < 0.18 || v < 0.18
+      ? 108 + Math.min(3, Math.floor(v * 4))
+      : (Math.min(11, Math.floor(hue * 12)) * 3 + Math.min(2, Math.floor(s * 3))) * 3 + Math.min(2, Math.floor(v * 3));
+    hist[bin]++;
+    count++;
+  }
+  return hist.map((n) => n / count);
+}
+
+const histInter = (a, b) => a.reduce((sum, v, i) => sum + Math.min(v, b[i]), 0);
+const ratio = (a, b) => (a > 0 && b > 0 ? Math.min(a, b) / Math.max(a, b) : 0);
+const describe = (box) => ({
+  upper: partHist(box, 0.14, 0.36),
+  lower: partHist(box, 0.50, 0.42),
+  ar: (box.w * work.width) / (box.h * work.height)
+});
+const bodySim = (a, b) => 0.45 * histInter(a.upper, b.upper) + 0.40 * histInter(a.lower, b.lower) + 0.15 * ratio(a.ar, b.ar);
+const inside = (b) => b.x > CFG.edge && b.y > CFG.edge && b.x + b.w < 1 - CFG.edge && b.y + b.h < 1 - CFG.edge;
+
+async function grabFrame() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) throw new Error('камера ещё не готова');
+  const scale = Math.min(1, 640 / Math.max(vw, vh));
+  work.width = Math.round(vw * scale);
+  work.height = Math.round(vh * scale);
+  ctx.drawImage(video, 0, 0, work.width, work.height);
+  const dataUrl = work.toDataURL('image/jpeg', 0.72);
+  const predictions = await model.detect(work, 20, CFG.minScore);
+  const people = predictions
+    .filter((p) => p.class === 'person' && p.score >= CFG.minScore)
+    .map(({ bbox: [bx, by, bw, bh] }) => {
+      const x = Math.max(0, bx / work.width), y = Math.max(0, by / work.height);
+      return { x, y, w: Math.min(1, (bx + bw) / work.width) - x, h: Math.min(1, (by + bh) / work.height) - y };
+    })
+    .filter((b) => b.w > 0 && b.h > 0);
+  return { people, dataUrl };
+}
+
+function identify(box) {
+  const none = { player: null, unsure: false };
+  if (!inside(box)) return none;
+  const feat = describe(box);
+  const [s1, s2] = [1, 2].map((id) => ratio(feat.ar, profiles[id].ar) >= CFG.minRatio ? bodySim(feat, profiles[id]) : 0);
+  if (Math.max(s1, s2) < CFG.bodyThreshold) return none;
+  if (Math.abs(s1 - s2) < CFG.ambiguity) return { player: null, unsure: true };
+  return { player: s1 > s2 ? 1 : 2, unsure: false };
+}
+
+function judge(found, player) {
+  const seen = new Set(found.map((f) => f.player).filter(Boolean));
+  if (seen.size === 2) return 'double';
+  if (found.some((f) => f.unsure)) return 'unsure';
+  if (seen.has(3 - player)) return 'hit';
+  return seen.has(player) ? 'self' : 'miss';
+}
+
+/* ---------- Действия ---------- */
+async function register(id) {
+  if (busy) return;
+  busy = true;
+  try {
+    const { people, dataUrl } = await grabFrame();
+    const box = people.sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    if (!box) { $('st' + id).textContent = 'НЕ НАЙДЕН'; return; }
+    if (!inside(box)) { $('st' + id).textContent = 'ОТОЙДИТЕ: ВЕСЬ В КАДРЕ'; return; }
+    profiles[id] = describe(box);
+    $('img' + id).src = dataUrl;
+    $('img' + id).classList.remove('hidden');
+    $('st' + id).textContent = 'СОХРАНЕНО';
+    $('startBtn').disabled = !(profiles[1] && profiles[2]);
+  } catch (e) {
+    $('st' + id).textContent = 'ОШИБКА СЪЁМКИ';
+    console.error(e);
+  } finally { busy = false; }
+}
+
+async function shoot() {
+  const player = shooter, matchId = state.matchId;
+  if (busy || state.phase !== 'match' || state.locked[player] || Date.now() < coolUntil[player]) return;
+  busy = true;
+  coolUntil[player] = Date.now() + CFG.cooldownMs;
+  renderShutter();
+  $('flash').style.opacity = '1';
+  setTimeout(() => { $('flash').style.opacity = '0'; }, 120);
+  try {
+    const { people, dataUrl } = await grabFrame();
+    // Раунд мог закончиться, пока модель обрабатывала кадр
+    if (state.matchId !== matchId || state.phase !== 'match') return;
+    const outcome = judge(people.map(identify), player);
+    shots.unshift({ dataUrl, outcome, player });
+    toast(MSG[outcome]);
+    transport.send({ type: 'shot', matchId, player, outcome });
+  } catch (e) {
+    toast('КАДР НЕ ОБРАБОТАН');
+    console.error(e);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+const startRound = () => transport.send({ type: 'start', matchId: Date.now(), endsAt: Date.now() + CFG.roundMs });
+
+$('cap1').onclick = () => register(1);
+$('cap2').onclick = () => register(2);
+$('startBtn').onclick = startRound;
+$('rematchBtn').onclick = startRound;
+$('shootBtn').onclick = shoot;
+$('stopBtn').onclick = () => transport.send({ type: 'finish', matchId: state.matchId });
+$('turn1').onclick = () => { shooter = 1; renderShutter(); };
+$('turn2').onclick = () => { shooter = 2; renderShutter(); };
+$('newPlayersBtn').onclick = () => {
+  profiles = { 1: null, 2: null };
+  for (const id of [1, 2]) {
+    $('img' + id).classList.add('hidden');
+    $('st' + id).textContent = 'НЕ СНЯТ';
+  }
+  $('startBtn').disabled = true;
+  transport.send({ type: 'reset' });
+};
+
+/* ---------- Загрузка ---------- */
+function loadScript(src, globalName) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    const fail = (why) => { clearTimeout(timeout); reject(new Error(`${src}: ${why}`)); };
+    const timeout = setTimeout(() => fail('не загрузился за 30 секунд'), 30000);
+    el.src = src;
+    el.onload = () => {
+      if (!window[globalName]) return fail(`загружен, но ${globalName} не появился (проверьте содержимое файла)`);
+      clearTimeout(timeout);
+      resolve();
+    };
+    el.onerror = () => fail('не найден (проверьте имя и папку в репозитории)');
+    document.head.appendChild(el);
+  });
+}
+
+async function boot() {
+  let step = 'Библиотеки';
+  try {
+    const cdn = 'https://cdn.jsdelivr.net/npm/';
+    // Сначала локальный файл, при неудаче та же версия из CDN. tf строго первой.
+    await loadScript('./tf.min.js', 'tf')
+      .catch(() => loadScript(cdn + '@tensorflow/tfjs@4.22.0/dist/tf.min.js', 'tf'));
+    await loadScript('./coco-ssd.min.js', 'cocoSsd')
+      .catch(() => loadScript(cdn + '@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js', 'cocoSsd'));
+    step = 'Камера';
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('нужен HTTPS и Chrome или Safari');
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    await video.play();
+    step = 'Веса модели lite_mobilenet_v2 (нужен интернет)';
+    $('topBar').textContent = 'СКАЧИВАЕМ МОДЕЛЬ…';
+    model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+    $('cap1').disabled = $('cap2').disabled = false;
+    render();
+  } catch (e) {
+    $('topBar').textContent = `ОШИБКА. ${step}: ${e.message || e}`;
+  }
+}
+boot();
+</script>
+</body>
+</html>
