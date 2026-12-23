@@ -419,4 +419,13 @@ async function boot() {
     await faceapi.detectAllFaces(work, detector());
     model = true;
     $('createBtn').disabled = $('joinBtn').disabled = false;
-    re
+    render();
+  } catch (e) {
+    say(`ОШИБКА. ${step}: ${e.message || e}. НАЖМИТЕ СЮДА ДЛЯ ПОВТОРА`);
+    $('topBar').onclick = () => location.reload();
+  }
+}
+boot();
+</script>
+</body>
+</html>
