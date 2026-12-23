@@ -153,7 +153,7 @@ function enter(create) {
   $('createBtn').disabled = $('joinBtn').disabled = true;
   $('lobbyMsg').textContent = 'Подключаемся…';
   const sid = Math.random().toString(36).slice(2, 10);
-  const topic = (role) => `paparazzi-kr3ked/v10/${code}/${role}`;
+  const topic = (role) => `paparazzi-kr3ked/v11/${code}/${role}`;
   const c = client = mqtt.connect(BROKER, { clientId: 'pap-' + sid, clean: false, connectTimeout: 12000 });
   const pub = (e) => c.publish(topic(create ? 'guest' : 'host'), JSON.stringify({ ...e, sid }), { qos: 1 });
   const link = () => { conn = { open: true, send: pub }; online = true; render(); };
@@ -198,11 +198,11 @@ function render() {
   $('stage').classList.toggle('hidden', inRoom && phase === 'results');
   $('cards').classList.toggle('hidden', phase !== 'reg');
   $('stopBtn').classList.toggle('hidden', phase !== 'match');
-  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v10' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
+  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v11' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
 
   const now = Date.now();
   $('topBar').textContent = phase === 'reg' ? `КОМНАТА ${room} · ВЫ — ИГРОК ${me}`
-    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v10`;
+    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v11`;
 
   for (const id of [1, 2]) {
     $('img' + id).classList.toggle('hidden', !refs[id]);
@@ -295,7 +295,7 @@ async function grabFrame() {
   small.getContext('2d').drawImage(work, 0, 0, small.width, small.height);
   const dataUrl = small.toDataURL('image/jpeg', 0.72);
   const faces = await faceapi
-    .detectAllFaces(work, new faceapi.SsdMobilenetv1Options({ minConfidence: 0.5 }))
+    .detectAllFaces(work, new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.5 }))
     .withFaceLandmarks().withFaceDescriptors();
   const predictions = await model.detect(work, 20, CFG.minScore);
   const people = predictions
@@ -401,4 +401,4 @@ async function boot() {
     await loadScript(cdn + 'mqtt@5.10.1/dist/mqtt.min.js', 'mqtt');
     step = 'Камера';
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('нужен HTTPS и Chrome или Safari');
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { id
