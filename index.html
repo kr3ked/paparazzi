@@ -85,7 +85,7 @@ button:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
 
 <script>
 'use strict';
-const CFG = { minScore: 0.45, bodyThreshold: 0.62, ambiguity: 0.08, minRatio: 0.25, edge: 0.02, roundMs: 120000, cooldownMs: 2500 };
+const CFG = { minScore: 0.35, partThreshold: 0.58, bodyThreshold: 0.62, ambiguity: 0.08, minRatio: 0.25, edge: 0.02, roundMs: 120000, cooldownMs: 1000 };
 const $ = (id) => document.getElementById(id);
 const video = $('video'), work = $('work');
 const ctx = work.getContext('2d', { willReadFrequently: true });
@@ -110,9 +110,9 @@ function apply(e) {
   if (e.type === 'reset') { clearTimeout(finishId); state = fresh(); }
   if (e.matchId === state.matchId && state.phase === 'match') {
     if (e.type === 'finish') state.phase = 'results';
-    if (e.type === 'shot' && !state.locked[e.player]) {
+    if (e.type === 'shot') {
       state.shots.unshift(e);
-      if (e.outcome === 'hit') { state.scores[e.player]++; state.locked[e.player] = true; }
+      if (e.outcome === 'hit') state.scores[e.player]++;
     }
   }
   render();
@@ -131,10 +131,6 @@ function host(e, from) {
   if (e.type === 'shot') e.player = from;
   emit(e);
   if (e.type === 'ref' && state.phase === 'reg' && state.refs[1] && state.refs[2]) start();
-  if (e.type === 'shot' && state.locked[1] && state.locked[2]) {
-    const { matchId } = state;
-    finishId = setTimeout(() => emit({ type: 'finish', matchId }), 1500);
-  }
 }
 const send = (e) => (me === 1 ? host(e, 1) : conn?.open && conn.send(e));
 
@@ -217,13 +213,13 @@ function render() {
   }
 
   const wait = Math.ceil((state.startsAt - now) / 1000);
-  const cooling = now < coolUntil, locked = phase === 'match' && state.locked[me];
-  $('shootBtn').disabled = !online || busy || cooling || locked || (phase === 'match' && wait > 0);
+  const cooling = now < coolUntil;
+  $('shootBtn').disabled = !online || busy || cooling || (phase === 'match' && wait > 0);
   $('shootState').textContent = !online ? (me === 1 && !conn ? `КОД ${room}: ЖДЁМ СОПЕРНИКА` : 'СОПЕРНИК ОТКЛЮЧИЛСЯ. ОБНОВИТЕ СТРАНИЦУ')
     : busy ? 'ПРОЯВЛЯЕМ…'
     : phase === 'reg' ? (refs[3 - me] ? 'ЖДЁМ, КОГДА СОПЕРНИК СФОТКАЕТ ВАС' : 'СФОТКАЙТЕ СОПЕРНИКА В ПОЛНЫЙ РОСТ')
     : wait > 0 ? `РАЗБЕГАЙТЕСЬ! СТАРТ ЧЕРЕЗ ${wait}`
-    : locked ? 'СОПЕРНИК ПОЙМАН' : cooling ? 'ПЕРЕЗАРЯДКА…' : 'ЛОВИТЕ СОПЕРНИКА';
+    : cooling ? 'ПЕРЕЗАРЯДКА…' : 'ЛОВИТЕ СОПЕРНИКА';
 
   if (phase === 'results') {
     $('winner').textContent = scores[1] === scores[2] ? 'НИЧЬЯ' : scores[me] > scores[3 - me] ? 'ВЫ ПОБЕДИЛИ' : 'ПОБЕДИЛ СОПЕРНИК';
@@ -308,14 +304,15 @@ async function grabFrame() {
   return { people, dataUrl };
 }
 
+// Засчитываем только соперника: по всей фигуре или по цветам видимой части.
 function identify(box) {
-  const none = { player: null, unsure: false };
-  if (!inside(box)) return none;
-  const feat = describe(box);
-  const [s1, s2] = [1, 2].map((id) => ratio(feat.ar, state.refs[id].profile.ar) >= CFG.minRatio ? bodySim(feat, state.refs[id].profile) : 0);
-  if (Math.max(s1, s2) < CFG.bodyThreshold) return none;
-  if (Math.abs(s1 - s2) < CFG.ambiguity) return { player: null, unsure: true };
-  return { player: s1 > s2 ? 1 : 2, unsure: false };
+  const ref = state.refs[3 - me].profile;
+  const part = partHist(box, 0, 1);
+  const mix = ref.upper.map((v, i) => (v + ref.lower[i]) / 2);
+  const partScore = Math.max(...[ref.upper, ref.lower, mix].map((h) => histInter(part, h)));
+  const found = partScore >= CFG.partThreshold ||
+    (inside(box) && bodySim(describe(box), ref) >= CFG.bodyThreshold);
+  return { player: found ? 3 - me : null, unsure: false };
 }
 
 function judge(found, player) {
