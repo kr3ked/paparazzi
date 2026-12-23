@@ -85,11 +85,11 @@ button:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
 
 <script>
 'use strict';
-const CFG = { minScore: 0.35, partThreshold: 0.58, bodyThreshold: 0.62, ambiguity: 0.08, minRatio: 0.25, edge: 0.02, roundMs: 120000, cooldownMs: 1000 };
+const CFG = { minScore: 0.35, goal: 5, faceMax: 0.5, halfMin: 0.6, partMin: 0.7, bodyThreshold: 0.62, ambiguity: 0.08, minRatio: 0.25, edge: 0.02, roundMs: 120000, cooldownMs: 1000 };
 const $ = (id) => document.getElementById(id);
 const video = $('video'), work = $('work');
 const ctx = work.getContext('2d', { willReadFrequently: true });
-const MSG = { hit: '+1 БАЛЛ', double: 'ДВОЙНАЯ ЗАСВЕТКА', self: 'ТОЛЬКО ВЫ', unsure: 'НЕ РАЗОБРАТЬ', miss: 'МИМО' };
+const MSG = { hit: '+1 БАЛЛ', double: 'ДВОЙНАЯ ЗАСВЕТКА', self: 'НЕЛЬЗЯ СЕБЯ ФОТКАТЬ', unsure: 'НЕ РАЗОБРАТЬ', miss: 'МИМО' };
 
 /* ---------- Состояние и связь ---------- */
 // Игрок 1 создаёт комнату и упорядочивает события, оба телефона применяют их одинаково.
@@ -104,7 +104,7 @@ function apply(e) {
   if (e.type === 'start') {
     clearTimeout(finishId);
     const startsAt = Date.now() + e.delay;
-    state = { ...fresh(), refs: state.refs, phase: 'match', matchId: e.matchId, startsAt, endsAt: startsAt + CFG.roundMs };
+    state = { ...fresh(), refs: state.refs, phase: 'match', matchId: e.matchId, startsAt };
     coolUntil = 0;
   }
   if (e.type === 'reset') { clearTimeout(finishId); state = fresh(); }
@@ -112,7 +112,7 @@ function apply(e) {
     if (e.type === 'finish') state.phase = 'results';
     if (e.type === 'shot') {
       state.shots.unshift(e);
-      if (e.outcome === 'hit') state.scores[e.player]++;
+      if (e.outcome === 'hit' && ++state.scores[e.player] >= CFG.goal) state.phase = 'results';
     }
   }
   render();
@@ -153,7 +153,7 @@ function enter(create) {
   $('createBtn').disabled = $('joinBtn').disabled = true;
   $('lobbyMsg').textContent = 'Подключаемся…';
   const sid = Math.random().toString(36).slice(2, 10);
-  const topic = (role) => `paparazzi-kr3ked/v2/${code}/${role}`;
+  const topic = (role) => `paparazzi-kr3ked/v8/${code}/${role}`;
   const c = client = mqtt.connect(BROKER, { clientId: 'pap-' + sid, clean: false, connectTimeout: 12000 });
   const pub = (e) => c.publish(topic(create ? 'guest' : 'host'), JSON.stringify({ ...e, sid }), { qos: 1 });
   const link = () => { conn = { open: true, send: pub }; online = true; render(); };
@@ -198,13 +198,11 @@ function render() {
   $('stage').classList.toggle('hidden', inRoom && phase === 'results');
   $('cards').classList.toggle('hidden', phase !== 'reg');
   $('stopBtn').classList.toggle('hidden', phase !== 'match');
-  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
+  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v8' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
 
   const now = Date.now();
-  const sec = Math.max(0, Math.ceil((state.endsAt - Math.max(now, state.startsAt)) / 1000));
-  const time = Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
   $('topBar').textContent = phase === 'reg' ? `КОМНАТА ${room} · ВЫ — ИГРОК ${me}`
-    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? time : 'ФИНАЛ'} · ВЫ — И${me}`;
+    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me}`;
 
   for (const id of [1, 2]) {
     $('img' + id).classList.toggle('hidden', !refs[id]);
@@ -231,8 +229,7 @@ function render() {
 
 setInterval(() => {
   if (state.phase !== 'match') return;
-  if (me === 1 && Date.now() >= state.endsAt) emit({ type: 'finish', matchId: state.matchId });
-  else render();
+  render();
 }, 250);
 
 function toast(text) {
@@ -288,11 +285,18 @@ const inside = (b) => b.x > CFG.edge && b.y > CFG.edge && b.x + b.w < 1 - CFG.ed
 async function grabFrame() {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) throw new Error('камера ещё не готова');
-  const scale = Math.min(1, 640 / Math.max(vw, vh));
+  const scale = Math.min(1, 1280 / Math.max(vw, vh));
   work.width = Math.round(vw * scale);
   work.height = Math.round(vh * scale);
   ctx.drawImage(video, 0, 0, work.width, work.height);
-  const dataUrl = work.toDataURL('image/jpeg', 0.72);
+  const small = document.createElement('canvas');
+  small.width = Math.round(work.width / 2);
+  small.height = Math.round(work.height / 2);
+  small.getContext('2d').drawImage(work, 0, 0, small.width, small.height);
+  const dataUrl = small.toDataURL('image/jpeg', 0.72);
+  const faces = await faceapi
+    .detectAllFaces(work, new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.5 }))
+    .withFaceLandmarks().withFaceDescriptors();
   const predictions = await model.detect(work, 20, CFG.minScore);
   const people = predictions
     .filter((p) => p.class === 'person' && p.score >= CFG.minScore)
@@ -301,26 +305,46 @@ async function grabFrame() {
       return { x, y, w: Math.min(1, (bx + bw) / work.width) - x, h: Math.min(1, (by + bh) / work.height) - y };
     })
     .filter((b) => b.w > 0 && b.h > 0);
-  return { people, dataUrl };
+  return { people, faces, dataUrl };
 }
 
-// Засчитываем только соперника: по всей фигуре или по цветам видимой части.
-function identify(box) {
-  const ref = state.refs[3 - me].profile;
+const faceDist = (face, id) => faceapi.euclideanDistance(face.descriptor, state.refs[id].profile.face);
+const hasFace = (box, face) => {
+  const { x, y, width, height } = face.detection.box;
+  const cx = (x + width / 2) / work.width, cy = (y + height / 2) / work.height;
+  return cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h;
+};
+
+// Без лица сравниваем одежду строго, чтобы не засчитывать прохожих.
+function clothes(box, ref) {
+  if (inside(box)) {
+    const f = describe(box);
+    const up = histInter(f.upper, ref.upper), low = histInter(f.lower, ref.lower);
+    if (Math.min(up, low) >= CFG.halfMin) return (up + low) / 2;
+  }
   const part = partHist(box, 0, 1);
-  const mix = ref.upper.map((v, i) => (v + ref.lower[i]) / 2);
-  const partScore = Math.max(...[ref.upper, ref.lower, mix].map((h) => histInter(part, h)));
-  const found = partScore >= CFG.partThreshold ||
-    (inside(box) && bodySim(describe(box), ref) >= CFG.bodyThreshold);
-  return { player: found ? 3 - me : null, unsure: false };
+  const score = Math.max(histInter(part, ref.upper), histInter(part, ref.lower));
+  return score >= CFG.partMin ? score : 0;
 }
 
-function judge(found, player) {
-  const seen = new Set(found.map((f) => f.player).filter(Boolean));
-  if (seen.size === 2) return 'double';
-  if (found.some((f) => f.unsure)) return 'unsure';
-  if (seen.has(3 - player)) return 'hit';
-  return seen.has(player) ? 'self' : 'miss';
+// Лицо главнее одежды: чужое лицо означает постороннего.
+function judge(people, faces) {
+  let self = false, hit = false;
+  const decided = [];
+  for (const face of faces) {
+    const mine = faceDist(face, me), theirs = faceDist(face, 3 - me);
+    const known = Math.min(mine, theirs) <= CFG.faceMax;
+    if (known && mine <= theirs) self = true;
+    else if (known) hit = true;
+    if (known || face.detection.box.width >= 50) decided.push(face);
+  }
+  for (const box of people) {
+    if (decided.some((face) => hasFace(box, face))) continue;
+    const mine = clothes(box, state.refs[me].profile), theirs = clothes(box, state.refs[3 - me].profile);
+    if (mine && mine >= theirs) self = true;
+    else if (theirs && theirs - mine >= CFG.ambiguity) hit = true;
+  }
+  return self ? 'self' : hit ? 'hit' : 'miss';
 }
 
 /* ---------- Действия ---------- */
@@ -333,15 +357,18 @@ async function shoot() {
   $('flash').style.opacity = '1';
   setTimeout(() => { $('flash').style.opacity = '0'; }, 120);
   try {
-    const { people, dataUrl } = await grabFrame();
+    const { people, faces, dataUrl } = await grabFrame();
     if (state.phase !== phase || state.matchId !== matchId) return;
     if (phase === 'reg') {
       const box = people.sort((a, b) => b.w * b.h - a.w * a.h)[0];
+      const face = box && faces.find((f) => hasFace(box, f));
       if (!box) toast('ЧЕЛОВЕК НЕ НАЙДЕН');
       else if (!inside(box)) toast('ОТОЙДИТЕ: НУЖЕН ВЕСЬ РОСТ');
-      else send({ type: 'ref', target: 3 - me, profile: describe(box), dataUrl });
+      else if (!face) toast('ЛИЦО НЕ ВИДНО: НУЖЕН СВЕТ И ВЗГЛЯД В КАМЕРУ');
+      else if (state.refs[me] && faceDist(face, me) <= CFG.faceMax) toast(MSG.self);
+      else send({ type: 'ref', target: 3 - me, profile: { ...describe(box), face: Array.from(face.descriptor) }, dataUrl });
     } else {
-      const outcome = judge(people.map(identify), me);
+      const outcome = judge(people, faces);
       toast(MSG[outcome]);
       send({ type: 'shot', matchId, player: me, outcome, dataUrl });
     }
@@ -383,25 +410,4 @@ async function boot() {
   try {
     const cdn = 'https://cdn.jsdelivr.net/npm/';
     // Сначала локальный файл, при неудаче та же версия из CDN. tf строго первой.
-    await loadScript('./tf.min.js', 'tf')
-      .catch(() => loadScript(cdn + '@tensorflow/tfjs@4.22.0/dist/tf.min.js', 'tf'));
-    await loadScript('./coco-ssd.min.js', 'cocoSsd')
-      .catch(() => loadScript(cdn + '@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js', 'cocoSsd'));
-    await loadScript(cdn + 'mqtt@5.10.1/dist/mqtt.min.js', 'mqtt');
-    step = 'Камера';
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('нужен HTTPS и Chrome или Safari');
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
-    await video.play();
-    step = 'Веса модели lite_mobilenet_v2 (нужен интернет)';
-    $('topBar').textContent = 'СКАЧИВАЕМ МОДЕЛЬ…';
-    model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
-    $('createBtn').disabled = $('joinBtn').disabled = false;
-    render();
-  } catch (e) {
-    $('topBar').textContent = `ОШИБКА. ${step}: ${e.message || e}`;
-  }
-}
-boot();
-</script>
-</body>
-</html>
+    await loadScript('./tf.m
