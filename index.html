@@ -85,7 +85,7 @@ button:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
 
 <script>
 'use strict';
-const CFG = { minScore: 0.35, goal: 10, faceMax: 0.45, minFace: 60, halfMin: 0.6, partMin: 0.7, bodyThreshold: 0.62, ambiguity: 0.08, minRatio: 0.25, edge: 0.02, roundMs: 120000, cooldownMs: 1000 };
+const CFG = { goal: 10, faceMax: 0.45, minFace: 60, cooldownMs: 1000 };
 const $ = (id) => document.getElementById(id);
 const video = $('video'), work = $('work');
 const ctx = work.getContext('2d', { willReadFrequently: true });
@@ -153,7 +153,7 @@ function enter(create) {
   $('createBtn').disabled = $('joinBtn').disabled = true;
   $('lobbyMsg').textContent = 'Подключаемся…';
   const sid = Math.random().toString(36).slice(2, 10);
-  const topic = (role) => `paparazzi-kr3ked/v11/${code}/${role}`;
+  const topic = (role) => `paparazzi-kr3ked/v12/${code}/${role}`;
   const c = client = mqtt.connect(BROKER, { clientId: 'pap-' + sid, clean: false, connectTimeout: 12000 });
   const pub = (e) => c.publish(topic(create ? 'guest' : 'host'), JSON.stringify({ ...e, sid }), { qos: 1 });
   const link = () => { conn = { open: true, send: pub }; online = true; render(); };
@@ -198,11 +198,11 @@ function render() {
   $('stage').classList.toggle('hidden', inRoom && phase === 'results');
   $('cards').classList.toggle('hidden', phase !== 'reg');
   $('stopBtn').classList.toggle('hidden', phase !== 'match');
-  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v11' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
+  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v12' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
 
   const now = Date.now();
   $('topBar').textContent = phase === 'reg' ? `КОМНАТА ${room} · ВЫ — ИГРОК ${me}`
-    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v11`;
+    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v12`;
 
   for (const id of [1, 2]) {
     $('img' + id).classList.toggle('hidden', !refs[id]);
@@ -214,8 +214,8 @@ function render() {
   const cooling = now < coolUntil;
   $('shootBtn').disabled = !online || busy || cooling || (phase === 'match' && wait > 0);
   $('shootState').textContent = !online ? (me === 1 && !conn ? `КОД ${room}: ЖДЁМ СОПЕРНИКА` : 'СОПЕРНИК ОТКЛЮЧИЛСЯ. ОБНОВИТЕ СТРАНИЦУ')
-    : busy ? 'ПРОЯВЛЯЕМ…'
-    : phase === 'reg' ? (refs[3 - me] ? 'ЖДЁМ, КОГДА СОПЕРНИК СФОТКАЕТ ВАС' : 'СФОТКАЙТЕ СОПЕРНИКА В ПОЛНЫЙ РОСТ')
+    : busy ? 'ДЕРЖИТЕ РОВНО, СМОТРЮ…'
+    : phase === 'reg' ? (refs[3 - me] ? 'ЖДЁМ, КОГДА СОПЕРНИК СФОТКАЕТ ВАС' : 'СФОТКАЙТЕ ЛИЦО СОПЕРНИКА С 1–2 МЕТРОВ')
     : wait > 0 ? `РАЗБЕГАЙТЕСЬ! СТАРТ ЧЕРЕЗ ${wait}`
     : cooling ? 'ПЕРЕЗАРЯДКА…' : 'ЛОВИТЕ СОПЕРНИКА';
 
@@ -239,48 +239,10 @@ function toast(text) {
   toastId = setTimeout(() => $('toast').classList.add('hidden'), 1500);
 }
 
-/* ---------- Распознавание ---------- */
-function rgbToHsv(r, g, b) {
-  r /= 255; g /= 255; b /= 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  let h = 0;
-  if (d !== 0) {
-    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
-    else if (max === g) h = ((b - r) / d + 2) / 6;
-    else h = ((r - g) / d + 4) / 6;
-  }
-  return [h, max === 0 ? 0 : d / max, max];
-}
-
-function partHist(box, top, height) {
-  const x = Math.min(work.width - 1, Math.floor((box.x + box.w * 0.2) * work.width));
-  const y = Math.min(work.height - 1, Math.floor((box.y + box.h * top) * work.height));
-  const w = Math.max(1, Math.min(work.width - x, Math.floor(box.w * 0.6 * work.width)));
-  const h = Math.max(1, Math.min(work.height - y, Math.floor(box.h * height * work.height)));
-  const data = ctx.getImageData(x, y, w, h).data;
-  // 108 цветовых корзин и 4 для чёрного, серого и белого (у них оттенок случаен)
-  const hist = new Array(112).fill(0);
-  let count = 0;
-  for (let i = 0; i < data.length; i += 16) {
-    const [hue, s, v] = rgbToHsv(data[i], data[i + 1], data[i + 2]);
-    const bin = s < 0.18 || v < 0.18
-      ? 108 + Math.min(3, Math.floor(v * 4))
-      : (Math.min(11, Math.floor(hue * 12)) * 3 + Math.min(2, Math.floor(s * 3))) * 3 + Math.min(2, Math.floor(v * 3));
-    hist[bin]++;
-    count++;
-  }
-  return hist.map((n) => n / count);
-}
-
-const histInter = (a, b) => a.reduce((sum, v, i) => sum + Math.min(v, b[i]), 0);
-const ratio = (a, b) => (a > 0 && b > 0 ? Math.min(a, b) / Math.max(a, b) : 0);
-const describe = (box) => ({
-  upper: partHist(box, 0.14, 0.36),
-  lower: partHist(box, 0.50, 0.42),
-  ar: (box.w * work.width) / (box.h * work.height)
-});
-const bodySim = (a, b) => 0.45 * histInter(a.upper, b.upper) + 0.40 * histInter(a.lower, b.lower) + 0.15 * ratio(a.ar, b.ar);
-const inside = (b) => b.x > CFG.edge && b.y > CFG.edge && b.x + b.w < 1 - CFG.edge && b.y + b.h < 1 - CFG.edge;
+/* ---------- Распознавание лиц ---------- */
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const detector = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.5 });
+const faceDist = (face, id) => faceapi.euclideanDistance(face.descriptor, state.refs[id].profile.face);
 
 async function grabFrame() {
   const vw = video.videoWidth, vh = video.videoHeight;
@@ -294,41 +256,49 @@ async function grabFrame() {
   small.height = Math.round(work.height / 2);
   small.getContext('2d').drawImage(work, 0, 0, small.width, small.height);
   const dataUrl = small.toDataURL('image/jpeg', 0.72);
-  const faces = await faceapi
-    .detectAllFaces(work, new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.5 }))
-    .withFaceLandmarks().withFaceDescriptors();
-  const predictions = await model.detect(work, 20, CFG.minScore);
-  const people = predictions
-    .filter((p) => p.class === 'person' && p.score >= CFG.minScore)
-    .map(({ bbox: [bx, by, bw, bh] }) => {
-      const x = Math.max(0, bx / work.width), y = Math.max(0, by / work.height);
-      return { x, y, w: Math.min(1, (bx + bw) / work.width) - x, h: Math.min(1, (by + bh) / work.height) - y };
-    })
-    .filter((b) => b.w > 0 && b.h > 0);
-  return { people, faces, dataUrl };
+  const found = await faceapi.detectAllFaces(work, detector()).withFaceLandmarks().withFaceDescriptors();
+  return { faces: found.filter((f) => f.detection.box.width >= CFG.minFace), dataUrl };
 }
 
-const faceDist = (face, id) => faceapi.euclideanDistance(face.descriptor, state.refs[id].profile.face);
-const hasFace = (box, face) => {
-  const { x, y, width, height } = face.detection.box;
-  const cx = (x + width / 2) / work.width, cy = (y + height / 2) / work.height;
-  return cx >= box.x && cx <= box.x + box.w && cy >= box.y && cy <= box.y + box.h;
-};
+async function burst(count) {
+  const frames = [];
+  for (let i = 0; i < count; i++) {
+    if (i) await sleep(200);
+    frames.push(await grabFrame());
+  }
+  return frames;
+}
 
-// Только лицо: одежда и силуэт баллов не дают.
-let lastDist = null; // расстояние до лица соперника: чем меньше, тем больше сходство
 function judge(faces) {
-  lastDist = null;
-  let self = false, hit = false;
+  let self = false, hit = false, dist = null;
   for (const face of faces) {
-    if (face.detection.box.width < CFG.minFace) continue;
     const mine = faceDist(face, me), theirs = faceDist(face, 3 - me);
-    lastDist = Math.min(theirs, lastDist ?? theirs);
+    dist = Math.min(theirs, dist ?? theirs);
     if (Math.min(mine, theirs) > CFG.faceMax) continue;
     if (mine <= theirs) self = true;
     else hit = true;
   }
-  return self ? 'self' : hit ? 'hit' : faces.length ? 'miss' : 'noface';
+  return { outcome: self ? 'self' : hit ? 'hit' : faces.length ? 'miss' : 'noface', dist };
+}
+
+// Балл только если соперник узнан на обоих кадрах подряд.
+function combine([a, b]) {
+  const all = [a.outcome, b.outcome];
+  const outcome = all.includes('self') ? 'self'
+    : all.every((o) => o === 'hit') ? 'hit'
+    : all.includes('hit') ? 'unsure'
+    : all.includes('miss') ? 'miss' : 'noface';
+  const dists = [a.dist, b.dist].filter((d) => d !== null);
+  return { outcome, dist: dists.length ? Math.max(...dists) : null };
+}
+
+// Эталон: среднее по трём кадрам, на каждом ровно одно крупное лицо.
+function reference(frames) {
+  if (frames.some((f) => f.faces.length !== 1)) return { error: 'В КАДРЕ ДОЛЖНО БЫТЬ ОДНО КРУПНОЕ ЛИЦО' };
+  const list = frames.map((f) => f.faces[0].descriptor);
+  const face = Array.from(list[0], (_, i) => list.reduce((sum, d) => sum + d[i], 0) / list.length);
+  if (list.some((d) => faceapi.euclideanDistance(d, face) > CFG.faceMax)) return { error: 'КАДРЫ РАЗНЫЕ: ДЕРЖИТЕ ТЕЛЕФОН РОВНО' };
+  return { face };
 }
 
 /* ---------- Действия ---------- */
@@ -341,19 +311,17 @@ async function shoot() {
   $('flash').style.opacity = '1';
   setTimeout(() => { $('flash').style.opacity = '0'; }, 120);
   try {
-    const { people, faces, dataUrl } = await grabFrame();
+    const frames = await burst(phase === 'reg' ? 3 : 2);
     if (state.phase !== phase || state.matchId !== matchId) return;
+    const { dataUrl } = frames[0];
     if (phase === 'reg') {
-      const box = people.sort((a, b) => b.w * b.h - a.w * a.h)[0];
-      const face = box && faces.find((f) => hasFace(box, f));
-      if (!box) toast('ЧЕЛОВЕК НЕ НАЙДЕН');
-      else if (!inside(box)) toast('ОТОЙДИТЕ: НУЖЕН ВЕСЬ РОСТ');
-      else if (!face) toast('ЛИЦО НЕ ВИДНО: НУЖЕН СВЕТ И ВЗГЛЯД В КАМЕРУ');
-      else if (state.refs[me] && faceDist(face, me) <= CFG.faceMax) toast(MSG.self);
-      else send({ type: 'ref', target: 3 - me, profile: { ...describe(box), face: Array.from(face.descriptor) }, dataUrl });
+      const ref = reference(frames);
+      if (ref.error) toast(ref.error);
+      else if (state.refs[me] && faceapi.euclideanDistance(ref.face, state.refs[me].profile.face) <= CFG.faceMax) toast(MSG.self);
+      else send({ type: 'ref', target: 3 - me, profile: { face: ref.face }, dataUrl });
     } else {
-      const outcome = judge(faces);
-      toast(MSG[outcome] + (lastDist === null ? '' : ' · ' + lastDist.toFixed(2)));
+      const { outcome, dist } = combine(frames.map((f) => judge(f.faces)));
+      toast(MSG[outcome] + (dist === null ? '' : ' · ' + dist.toFixed(2)));
       send({ type: 'shot', matchId, player: me, outcome, dataUrl });
     }
   } catch (e) {
@@ -373,32 +341,82 @@ $('rematchBtn').onclick = () => send({ type: 'rematch' });
 $('newPlayersBtn').onclick = () => send({ type: 'reset' });
 
 /* ---------- Загрузка ---------- */
+const CDNS = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'];
+const FACE = '@vladmandic/face-api@1.7.15/';
+const say = (text) => { $('topBar').textContent = text; };
+let received = 0;
+
 function loadScript(src, globalName) {
   return new Promise((resolve, reject) => {
     const el = document.createElement('script');
-    const fail = (why) => { clearTimeout(timeout); reject(new Error(`${src}: ${why}`)); };
-    const timeout = setTimeout(() => fail('не загрузился за 30 секунд'), 30000);
+    const fail = () => { clearTimeout(timeout); reject(new Error('не скачался ' + src)); };
+    const timeout = setTimeout(fail, 45000);
     el.src = src;
-    el.onload = () => {
-      if (!window[globalName]) return fail(`загружен, но ${globalName} не появился (проверьте содержимое файла)`);
-      clearTimeout(timeout);
-      resolve();
-    };
-    el.onerror = () => fail('не найден (проверьте имя и папку в репозитории)');
+    el.onload = () => { if (!window[globalName]) return fail(); clearTimeout(timeout); resolve(); };
+    el.onerror = fail;
     document.head.appendChild(el);
+  });
+}
+
+// Пробуем основной сервер, затем запасной
+async function mirrored(task) {
+  try { return await task(CDNS[0]); } catch (e) { console.warn(e); return task(CDNS[1]); }
+}
+
+// Обрывает загрузку, если 30 секунд не приходит ни байта
+async function download(url) {
+  const control = new AbortController();
+  let timer;
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => control.abort(), 30000); };
+  arm();
+  try {
+    const res = await fetch(url, { signal: control.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+    const reader = res.body.getReader(), chunks = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return new Blob(chunks);
+      arm();
+      chunks.push(value);
+      received += value.length;
+      say(`СКАЧИВАЕМ РАСПОЗНАВАНИЕ: ${(received / 1048576).toFixed(1)} МБ`);
+    }
+  } finally { clearTimeout(timer); }
+}
+
+async function loadNet(net, file) {
+  await mirrored(async (cdn) => {
+    const base = cdn + FACE + 'model/';
+    const manifest = JSON.parse(await (await download(base + file + '-weights_manifest.json')).text());
+    const map = {};
+    for (const group of manifest) {
+      const parts = [];
+      for (const path of group.paths) parts.push(await download(base + path));
+      Object.assign(map, faceapi.tf.io.decodeWeights(await new Blob(parts).arrayBuffer(), group.weights));
+    }
+    faceapi.nets[net].loadFromWeightMap(map);
   });
 }
 
 async function boot() {
   let step = 'Библиотеки';
   try {
-    const cdn = 'https://cdn.jsdelivr.net/npm/';
-    // Сначала локальный файл, при неудаче та же версия из CDN. tf строго первой.
-    await loadScript('./tf.min.js', 'tf')
-      .catch(() => loadScript(cdn + '@tensorflow/tfjs@4.22.0/dist/tf.min.js', 'tf'));
-    await loadScript('./coco-ssd.min.js', 'cocoSsd')
-      .catch(() => loadScript(cdn + '@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js', 'cocoSsd'));
-    await loadScript(cdn + 'mqtt@5.10.1/dist/mqtt.min.js', 'mqtt');
+    say('ШАГ 1 ИЗ 4: БИБЛИОТЕКИ…');
+    await mirrored((cdn) => loadScript(cdn + 'mqtt@5.10.1/dist/mqtt.min.js', 'mqtt'));
+    await mirrored((cdn) => loadScript(cdn + FACE + 'dist/face-api.js', 'faceapi'));
     step = 'Камера';
-    if (!navigator.mediaDevices?.getUserMedia) throw new Error('нужен HTTPS и Chrome или Safari');
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { id
+    say('ШАГ 2 ИЗ 4: РАЗРЕШИТЕ КАМЕРУ');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('откройте в Chrome или Safari');
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    await video.play();
+    step = 'Скачивание распознавания';
+    await loadNet('tinyFaceDetector', 'tiny_face_detector_model');
+    await loadNet('faceLandmark68Net', 'face_landmark_68_model');
+    await loadNet('faceRecognitionNet', 'face_recognition_model');
+    step = 'Запуск распознавания';
+    say('ШАГ 4 ИЗ 4: ПОДГОТОВКА…');
+    work.width = work.height = 320;
+    await faceapi.detectAllFaces(work, detector());
+    model = true;
+    $('createBtn').disabled = $('joinBtn').disabled = false;
+    re
