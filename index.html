@@ -96,7 +96,7 @@ const MSG = { hit: '+1 БАЛЛ', double: 'ДВОЙНАЯ ЗАСВЕТКА', sel
 const PREFIX = 'paparazzi-kr3ked-';
 const fresh = () => ({ phase: 'reg', matchId: 0, startsAt: 0, endsAt: 0, refs: {}, shots: [],
   scores: { 1: 0, 2: 0 }, locked: { 1: false, 2: false } });
-let state = fresh(), model = null, peer = null, conn = null, me = 0, room = '', online = false;
+let state = fresh(), model = null, client = null, conn = null, me = 0, room = '', online = false;
 let busy = false, coolUntil = 0, toastId = null, finishId = null;
 
 function apply(e) {
@@ -138,22 +138,14 @@ function host(e, from) {
 }
 const send = (e) => (me === 1 ? host(e, 1) : conn?.open && conn.send(e));
 
-function wire(c) {
-  conn = c;
-  c.on('open', () => { online = true; render(); });
-  c.on('data', (e) => (me === 1 ? host(e, 2) : apply(e)));
-  c.on('close', () => {
-    if (conn !== c) return;
-    online = false; conn = null; clearTimeout(finishId); state = fresh();
-    if (me === 2) lobbyFail('Связь с комнатой потеряна. Войдите снова.');
-    else render();
-  });
-}
+// Связь через публичный MQTT-сервер по WebSocket: прямое соединение телефонов не нужно.
+// clean:false и qos 1: сообщения дожидаются телефона после короткого обрыва.
+const BROKER = 'wss://broker.emqx.io:8084/mqtt';
 
 function lobbyFail(text) {
-  peer?.destroy();
-  peer = conn = null;
-  me = 0;
+  client?.end(true);
+  client = conn = null;
+  me = 0; online = false; state = fresh();
   $('lobbyMsg').textContent = text;
   $('createBtn').disabled = $('joinBtn').disabled = false;
   render();
@@ -164,20 +156,39 @@ function enter(create) {
   if (!/^\d{4}$/.test(code)) { $('lobbyMsg').textContent = 'Введите 4 цифры'; return; }
   $('createBtn').disabled = $('joinBtn').disabled = true;
   $('lobbyMsg').textContent = 'Подключаемся…';
-  peer?.destroy();
-  conn = null;
-  peer = create ? new Peer(PREFIX + code) : new Peer();
-  peer.on('open', () => {
-    room = code;
-    if (create) { me = 1; render(); return; }
-    me = 2;
-    wire(peer.connect(PREFIX + code, { reliable: true }));
-    setTimeout(() => { if (me === 2 && !online) lobbyFail('Не удалось подключиться. Попробуйте общий Wi-Fi.'); }, 15000);
+  const sid = Math.random().toString(36).slice(2, 10);
+  const topic = (role) => `paparazzi-kr3ked/v2/${code}/${role}`;
+  const c = client = mqtt.connect(BROKER, { clientId: 'pap-' + sid, clean: false, connectTimeout: 12000 });
+  const pub = (e) => c.publish(topic(create ? 'guest' : 'host'), JSON.stringify({ ...e, sid }), { qos: 1 });
+  const link = () => { conn = { open: true, send: pub }; online = true; render(); };
+  let ready = false, other = '';
+
+  setTimeout(() => {
+    if (client !== c || (create ? ready : online)) return;
+    lobbyFail(ready ? 'Комната не отвечает. Проверьте код и откройте игру у создателя.' : 'Нет связи с сервером broker.emqx.io');
+  }, 15000);
+
+  c.on('connect', () => {
+    if (ready) return;
+    c.subscribe(topic(create ? 'host' : 'guest'), { qos: 1 }, (err) => {
+      if (err) return lobbyFail('Сервер отклонил подключение');
+      ready = true; room = code; me = create ? 1 : 2;
+      if (!create) pub({ type: 'hello' });
+      render();
+    });
   });
-  peer.on('connection', (c) => { if (conn?.open) c.on('open', () => c.close()); else wire(c); });
-  peer.on('error', (err) => {
-    if (err.type === 'unavailable-id') enter(true);
-    else if (!online) lobbyFail(err.type === 'peer-unavailable' ? 'Комната не найдена' : 'Ошибка связи: ' + err.type);
+  c.on('message', (t, data) => {
+    if (client !== c) return;
+    const e = JSON.parse(data);
+    if (create && e.type === 'hello') {
+      if (e.sid === other) return;
+      other = e.sid; clearTimeout(finishId); state = fresh();
+      link(); pub({ type: 'welcome', to: e.sid });
+    } else if (!create && e.type === 'welcome') {
+      if (e.to === sid) { other = e.sid; link(); }
+    } else if (e.sid === other) {
+      if (create) host(e, 2); else apply(e);
+    }
   });
 }
 
@@ -379,7 +390,7 @@ async function boot() {
       .catch(() => loadScript(cdn + '@tensorflow/tfjs@4.22.0/dist/tf.min.js', 'tf'));
     await loadScript('./coco-ssd.min.js', 'cocoSsd')
       .catch(() => loadScript(cdn + '@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js', 'cocoSsd'));
-    await loadScript(cdn + 'peerjs@1.5.4/dist/peerjs.min.js', 'Peer');
+    await loadScript(cdn + 'mqtt@5.10.1/dist/mqtt.min.js', 'mqtt');
     step = 'Камера';
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('нужен HTTPS и Chrome или Safari');
     video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
