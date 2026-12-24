@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Папарацци</title>
+<style>
+* { box-sizing: border-box; font-family: 'Oswald', 'Arial Narrow', -apple-system, BlinkMacSystemFont, sans-serif; }
+:root { --paper: #EDE6D6; --ink: #141413; --red: #C82D26; --viewfinder: #090908; color-scheme: light; }
+html, body { margin: 0; min-height: 100%; color: var(--ink); background: var(--paper) repeating-linear-gradient(0deg, rgba(20,20,19,.03) 0 1px, transparent 1px 5px); }
+body { text-align: center; overflow-x: hidden; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+header { min-height: 44px; padding: 10px 12px; border-bottom: 2px solid var(--ink); font-size: 16px; font-weight: 700; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+button { appearance: none; -webkit-appearance: none; touch-action: manipulation; border: 2px solid var(--ink); border-radius: 3px; background: var(--paper); color: var(--ink); padding: 10px; font-size: 15px; font-weight: 700; text-transform: uppercase; cursor: pointer; flex: 1; }
+button.active { background: var(--ink); color: var(--paper); }
+button:disabled { opacity: .4; }
+button.primary { width: 100%; min-height: 50px; background: var(--red); border-color: var(--red); color: #fff; font-size: 18px; }
+#stage { position: relative; width: calc(100% - 20px); max-width: 500px; aspect-ratio: 1 / 1; margin: 8px auto 0; overflow: hidden; background: var(--viewfinder); border: 2px solid var(--ink); }
+/* Квадрат: анализируется та же центральная часть кадра, что видна игроку */
+#video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; }
+#stage::before { content: "+"; position: absolute; inset: 14px; z-index: 2; pointer-events: none; display: flex; align-items: center; justify-content: center; color: #fff; font: 32px monospace;
+  --c: linear-gradient(#fff, #fff);
+  background: var(--c) left top/26px 2px, var(--c) left top/2px 26px, var(--c) right top/26px 2px, var(--c) right top/2px 26px, var(--c) left bottom/26px 2px, var(--c) left bottom/2px 26px, var(--c) right bottom/26px 2px, var(--c) right bottom/2px 26px;
+  background-repeat: no-repeat; }
+#stage::after { content: "● REC"; position: absolute; top: 22px; right: 26px; z-index: 3; color: var(--red); font: 700 13px monospace; }
+#flash { position: absolute; inset: 0; z-index: 4; background: #fff; opacity: 0; pointer-events: none; transition: opacity .12s; }
+#toast { position: absolute; z-index: 5; left: 18px; right: 18px; bottom: 22px; padding: 10px; background: var(--paper); color: var(--red); border: 2px solid var(--red); font-weight: 700; }
+.panel { max-width: 520px; margin: 0 auto; padding: 10px; }
+.row { display: flex; gap: 8px; margin-bottom: 8px; }
+.card { flex: 1; min-width: 0; padding: 8px; border: 2px solid var(--ink); }
+.card b { display: block; text-transform: uppercase; }
+.card img { width: 100%; height: 112px; object-fit: contain; background: var(--viewfinder); border: 3px solid #fff; }
+.card div { padding: 4px 0; font-size: 14px; font-weight: 700; }
+.card button { width: 100%; }
+#shootBtn { display: block; flex: none; width: 78px; height: 78px; margin: 10px auto 6px; padding: 0; border-radius: 50%; background: #fff; border: 3px solid var(--ink); box-shadow: inset 0 0 0 5px #fff, inset 0 0 0 7px var(--ink); }
+#shootBtn:active:enabled { transform: scale(.93); }
+#shootBtn:disabled { opacity: .35; cursor: default; }
+#shootState { min-height: 22px; margin-bottom: 8px; font-weight: 700; }
+button:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
+#gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 10px; margin-top: 16px; }
+.shot { position: relative; padding: 6px 6px 40px; background: #fff; border: 1px solid #CFC8B8; transform: rotate(-2deg); }
+.shot:nth-child(even) { transform: rotate(2deg); }
+.shot img { width: 100%; height: 150px; display: block; object-fit: contain; background: var(--viewfinder); filter: grayscale(.65) contrast(1.1); }
+.shot span { position: absolute; left: 4px; right: 4px; bottom: 6px; transform: rotate(-3deg); border: 2px solid var(--red); color: var(--red); font-size: 12px; font-weight: 700; }
+.hidden { display: none !important; }
+</style>
+</head>
+<body>
+<header id="topBar" aria-live="polite">ПАПАРАЦЦИ — ЗАГРУЗКА…</header>
+<div id="stage">
+  <video id="video" playsinline autoplay muted></video>
+  <div id="flash"></div>
+  <div id="toast" class="hidden" role="status"></div>
+</div>
+
+<div id="lobbyPanel" class="panel">
+  <button id="createBtn" class="primary" disabled>Создать комнату</button>
+  <div class="row" style="margin-top:12px">
+    <input id="codeIn" inputmode="numeric" maxlength="4" placeholder="КОД" aria-label="Код комнаты" style="width:0;flex:1;font-size:24px;text-align:center;border:2px solid var(--ink)">
+    <button id="joinBtn" disabled>Войти</button>
+  </div>
+  <div id="lobbyMsg" role="status"></div>
+</div>
+
+<div id="playPanel" class="panel hidden">
+  <button id="shootBtn" aria-label="Сфотографировать" disabled></button>
+  <div id="shootState"></div>
+  <div id="cards" class="row">
+    <div class="card"><b>Игрок 1</b><img id="img1" class="hidden" alt="Фото игрока 1"><div id="st1"></div></div>
+    <div class="card"><b>Игрок 2</b><img id="img2" class="hidden" alt="Фото игрока 2"><div id="st2"></div></div>
+  </div>
+  <button id="stopBtn" class="hidden" style="width:100%">Завершить раунд</button>
+</div>
+
+<div id="resPanel" class="panel hidden">
+  <h3 id="winner"></h3>
+  <div id="finalScore"></div>
+  <div class="row">
+    <button id="newPlayersBtn">Переснять фото</button>
+    <button id="rematchBtn" class="primary">Реванш</button>
+  </div>
+  <div id="gallery"></div>
+</div>
+
+<canvas id="work" class="hidden"></canvas>
+
+<script>
+'use strict';
+const CFG = { goal: 10, faceMax: 0.45, minFace: 60, cooldownMs: 1000 };
+const $ = (id) => document.getElementById(id);
+const video = $('video'), work = $('work');
+const ctx = work.getContext('2d', { willReadFrequently: true });
+const MSG = { hit: '+1 БАЛЛ', double: 'ДВОЙНАЯ ЗАСВЕТКА', self: 'НЕЛЬЗЯ СЕБЯ ФОТКАТЬ', unsure: 'НЕ РАЗОБРАТЬ', miss: 'МИМО', noface: 'ЛИЦО НЕ ВИДНО' };
+
+/* ---------- Состояние и связь ---------- */
+// Игрок 1 создаёт комнату и упорядочивает события, оба телефона применяют их одинаково.
+const PREFIX = 'paparazzi-kr3ked-';
+const fresh = () => ({ phase: 'reg', matchId: 0, startsAt: 0, endsAt: 0, refs: {}, shots: [],
+  scores: { 1: 0, 2: 0 }, locked: { 1: false, 2: false } });
+let state = fresh(), model = null, client = null, conn = null, me = 0, room = '', online = false;
+let busy = false, coolUntil = 0, toastId = null, finishId = null;
+
+function apply(e) {
+  if (e.type === 'ref' && state.phase === 'reg') state.refs[e.target] = { profile: e.profile, dataUrl: e.dataUrl };
+  if (e.type === 'start') {
+    clearTimeout(finishId);
+    const startsAt = Date.now() + e.delay;
+    state = { ...fresh(), refs: state.refs, phase: 'match', matchId: e.matchId, startsAt };
+    coolUntil = 0;
+  }
+  if (e.type === 'reset') { clearTimeout(finishId); state = fresh(); }
+  if (e.matchId === state.matchId && state.phase === 'match') {
+    if (e.type === 'finish') state.phase = 'results';
+    if (e.type === 'shot') {
+      state.shots.unshift(e);
+      if (e.outcome === 'hit' && ++state.scores[e.player] >= CFG.goal) state.phase = 'results';
+    }
+  }
+  render();
+}
+
+function emit(e) {
+  apply(e);
+  if (conn?.open) conn.send(e);
+}
+const start = () => emit({ type: 'start', matchId: Date.now(), delay: 0 });
+
+// Выполняется только у создателя комнаты
+function host(e, from) {
+  if (e.type === 'rematch') { if (state.phase === 'results') start(); return; }
+  if (e.type === 'ref') e.target = 3 - from;
+  if (e.type === 'shot') e.player = from;
+  emit(e);
+  if (e.type === 'ref' && state.phase === 'reg' && state.refs[1] && state.refs[2]) start();
+}
+const send = (e) => (me === 1 ? host(e, 1) : conn?.open && conn.send(e));
+
+// Связь через публичный MQTT-сервер по WebSocket: прямое соединение телефонов не нужно.
+// clean:false и qos 1: сообщения дожидаются телефона после короткого обрыва.
+const BROKER = 'wss://broker.emqx.io:8084/mqtt';
+
+function lobbyFail(text) {
+  client?.end(true);
+  client = conn = null;
+  me = 0; online = false; state = fresh();
+  $('lobbyMsg').textContent = text;
+  $('createBtn').disabled = $('joinBtn').disabled = false;
+  render();
+}
+
+function enter(create) {
+  const code = create ? String(Math.floor(1000 + Math.random() * 9000)) : $('codeIn').value.trim();
+  if (!/^\d{4}$/.test(code)) { $('lobbyMsg').textContent = 'Введите 4 цифры'; return; }
+  $('createBtn').disabled = $('joinBtn').disabled = true;
+  $('lobbyMsg').textContent = 'Подключаемся…';
+  const sid = Math.random().toString(36).slice(2, 10);
+  const topic = (role) => `paparazzi-kr3ked/v13/${code}/${role}`;
+  const c = client = mqtt.connect(BROKER, { clientId: 'pap-' + sid, clean: false, connectTimeout: 12000 });
+  const pub = (e) => c.publish(topic(create ? 'guest' : 'host'), JSON.stringify({ ...e, sid }), { qos: 1 });
+  const link = () => { conn = { open: true, send: pub }; online = true; render(); };
+  let ready = false, other = '';
+
+  setTimeout(() => {
+    if (client !== c || (create ? ready : online)) return;
+    lobbyFail(ready ? 'Комната не отвечает. Проверьте код и откройте игру у создателя.' : 'Нет связи с сервером broker.emqx.io');
+  }, 15000);
+
+  c.on('connect', () => {
+    if (ready) return;
+    c.subscribe(topic(create ? 'host' : 'guest'), { qos: 1 }, (err) => {
+      if (err) return lobbyFail('Сервер отклонил подключение');
+      ready = true; room = code; me = create ? 1 : 2;
+      if (!create) pub({ type: 'hello' });
+      render();
+    });
+  });
+  c.on('message', (t, data) => {
+    if (client !== c) return;
+    const e = JSON.parse(data);
+    if (create && e.type === 'hello') {
+      if (e.sid === other) return;
+      other = e.sid; clearTimeout(finishId); state = fresh();
+      link(); pub({ type: 'welcome', to: e.sid });
+    } else if (!create && e.type === 'welcome') {
+      if (e.to === sid) { other = e.sid; link(); }
+    } else if (e.sid === other) {
+      if (create) host(e, 2); else apply(e);
+    }
+  });
+}
+
+/* ---------- Интерфейс ---------- */
+function render() {
+  const { phase, scores, refs } = state;
+  const inRoom = me === 1 || online;
+  $('lobbyPanel').classList.toggle('hidden', inRoom);
+  $('playPanel').classList.toggle('hidden', !inRoom || phase === 'results');
+  $('resPanel').classList.toggle('hidden', !inRoom || phase !== 'results');
+  $('stage').classList.toggle('hidden', inRoom && phase === 'results');
+  $('cards').classList.toggle('hidden', phase !== 'reg');
+  $('stopBtn').classList.toggle('hidden', phase !== 'match');
+  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v13' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
+
+  const now = Date.now();
+  $('topBar').textContent = phase === 'reg' ? `КОМНАТА ${room} · ВЫ — ИГРОК ${me}`
+    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v13`;
+
+  for (const id of [1, 2]) {
+    $('img' + id).classList.toggle('hidden', !refs[id]);
+    if (refs[id]) $('img' + id).src = refs[id].dataUrl;
+    $('st' + id).textContent = refs[id] ? 'СФОТКАН' : 'НЕ СНЯТ';
+  }
+
+  const wait = Math.ceil((state.startsAt - now) / 1000);
+  const cooling = now < coolUntil;
+  $('shootBtn').disabled = !online || busy || cooling || (phase === 'match' && wait > 0);
+  $('shootState').textContent = !online ? (me === 1 && !conn ? `КОД ${room}: ЖДЁМ СОПЕРНИКА` : 'СОПЕРНИК ОТКЛЮЧИЛСЯ. ОБНОВИТЕ СТРАНИЦУ')
+    : busy ? 'ДЕРЖИТЕ РОВНО, СМОТРЮ…'
+    : phase === 'reg' ? (refs[3 - me] ? 'ЖДЁМ, КОГДА СОПЕРНИК СФОТКАЕТ ВАС' : 'СФОТКАЙТЕ ЛИЦО СОПЕРНИКА С 1–2 МЕТРОВ')
+    : wait > 0 ? `РАЗБЕГАЙТЕСЬ! СТАРТ ЧЕРЕЗ ${wait}`
+    : cooling ? 'ПЕРЕЗАРЯДКА…' : 'ЛОВИТЕ СОПЕРНИКА';
+
+  if (phase === 'results') {
+    $('winner').textContent = scores[1] === scores[2] ? 'НИЧЬЯ' : scores[me] > scores[3 - me] ? 'ВЫ ПОБЕДИЛИ' : 'ПОБЕДИЛ СОПЕРНИК';
+    $('finalScore').textContent = `СЧЁТ: ${scores[1]} : ${scores[2]}`;
+    $('gallery').innerHTML = state.shots.map((x) =>
+      `<div class="shot"><img src="${x.dataUrl}" alt="Кадр"><span>И${x.player}: ${MSG[x.outcome]}</span></div>`).join('');
+  }
+}
+
+setInterval(() => {
+  if (state.phase !== 'match') return;
+  render();
+}, 250);
+
+function toast(text) {
+  $('toast').textContent = text;
+  $('toast').classList.remove('hidden');
+  clearTimeout(toastId);
+  toastId = setTimeout(() => $('toast').classList.add('hidden'), 1500);
+}
+
+/* ---------- Распознавание лиц ---------- */
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+const detector = () => new faceapi.TinyFaceDetectorOptions({ inputSize: 608, scoreThreshold: 0.5 });
+const faceDist = (face, id) => faceapi.euclideanDistance(face.descriptor, state.refs[id].profile.face);
+
+async function grabFrame() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) throw new Error('камера ещё не готова');
+  const side = Math.min(vw, vh);
+  work.width = work.height = Math.min(side, 1280);
+  ctx.drawImage(video, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, work.width, work.height);
+  const small = document.createElement('canvas');
+  small.width = Math.round(work.width / 2);
+  small.height = Math.round(work.height / 2);
+  small.getContext('2d').drawImage(work, 0, 0, small.width, small.height);
+  const dataUrl = small.toDataURL('image/jpeg', 0.72);
+  const found = await faceapi.detectAllFaces(work, detector()).withFaceLandmarks().withFaceDescriptors();
+  return { faces: found.filter((f) => f.detection.box.width >= CFG.minFace), dataUrl };
+}
+
+async function burst(count) {
+  const frames = [];
+  for (let i = 0; i < count; i++) {
+    if (i) await sleep(200);
+    frames.push(await grabFrame());
+  }
+  return frames;
+}
+
+function judge(faces) {
+  let self = false, hit = false, dist = null;
+  for (const face of faces) {
+    const mine = faceDist(face, me), theirs = faceDist(face, 3 - me);
+    dist = Math.min(theirs, dist ?? theirs);
+    if (Math.min(mine, theirs) > CFG.faceMax) continue;
+    if (mine <= theirs) self = true;
+    else hit = true;
+  }
+  return { outcome: self ? 'self' : hit ? 'hit' : faces.length ? 'miss' : 'noface', dist };
+}
+
+// Балл только если соперник узнан на обоих кадрах подряд.
+function combine([a, b]) {
+  const all = [a.outcome, b.outcome];
+  const outcome = all.includes('self') ? 'self'
+    : all.every((o) => o === 'hit') ? 'hit'
+    : all.includes('hit') ? 'unsure'
+    : all.includes('miss') ? 'miss' : 'noface';
+  const dists = [a.dist, b.dist].filter((d) => d !== null);
+  return { outcome, dist: dists.length ? Math.max(...dists) : null };
+}
+
+// Эталон: среднее по трём кадрам, на каждом ровно одно крупное лицо.
+function reference(frames) {
+  if (frames.some((f) => f.faces.length !== 1)) return { error: 'В КАДРЕ ДОЛЖНО БЫТЬ ОДНО КРУПНОЕ ЛИЦО' };
+  const list = frames.map((f) => f.faces[0].descriptor);
+  const face = Array.from(list[0], (_, i) => list.reduce((sum, d) => sum + d[i], 0) / list.length);
+  if (list.some((d) => faceapi.euclideanDistance(d, face) > CFG.faceMax)) return { error: 'КАДРЫ РАЗНЫЕ: ДЕРЖИТЕ ТЕЛЕФОН РОВНО' };
+  return { face };
+}
+
+/* ---------- Действия ---------- */
+async function shoot() {
+  const { phase, matchId } = state;
+  if (busy || !online || phase === 'results') return;
+  busy = true;
+  coolUntil = Date.now() + (phase === 'match' ? CFG.cooldownMs : 0);
+  render();
+  $('flash').style.opacity = '1';
+  setTimeout(() => { $('flash').style.opacity = '0'; }, 120);
+  try {
+    const frames = await burst(phase === 'reg' ? 3 : 2);
+    if (state.phase !== phase || state.matchId !== matchId) return;
+    const { dataUrl } = frames[0];
+    if (phase === 'reg') {
+      const ref = reference(frames);
+      if (ref.error) toast(ref.error);
+      else if (state.refs[me] && faceapi.euclideanDistance(ref.face, state.refs[me].profile.face) <= CFG.faceMax) toast(MSG.self);
+      else send({ type: 'ref', target: 3 - me, profile: { face: ref.face }, dataUrl });
+    } else {
+      const { outcome, dist } = combine(frames.map((f) => judge(f.faces)));
+      toast(MSG[outcome] + (dist === null ? '' : ' · ' + dist.toFixed(2)));
+      send({ type: 'shot', matchId, player: me, outcome, dataUrl });
+    }
+  } catch (e) {
+    toast('КАДР НЕ ОБРАБОТАН');
+    console.error(e);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+$('createBtn').onclick = () => enter(true);
+$('joinBtn').onclick = () => enter(false);
+$('shootBtn').onclick = shoot;
+$('stopBtn').onclick = () => send({ type: 'finish', matchId: state.matchId });
+$('rematchBtn').onclick = () => send({ type: 'rematch' });
+$('newPlayersBtn').onclick = () => send({ type: 'reset' });
+
+/* ---------- Загрузка ---------- */
+const CDNS = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'];
+const FACE = '@vladmandic/face-api@1.7.15/';
+const say = (text) => { $('topBar').textContent = text; };
+let received = 0;
+
+function loadScript(src, globalName) {
+  return new Promise((resolve, reject) => {
+    const el = document.createElement('script');
+    const fail = () => { clearTimeout(timeout); reject(new Error('не скачался ' + src)); };
+    const timeout = setTimeout(fail, 45000);
+    el.src = src;
+    el.onload = () => { if (!window[globalName]) return fail(); clearTimeout(timeout); resolve(); };
+    el.onerror = fail;
+    document.head.appendChild(el);
+  });
+}
+
+// Пробуем основной сервер, затем запасной
+async function mirrored(task) {
+  try { return await task(CDNS[0]); } catch (e) { console.warn(e); return task(CDNS[1]); }
+}
+
+// Обрывает загрузку, если 30 секунд не приходит ни байта
+async function download(url) {
+  const control = new AbortController();
+  let timer;
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => control.abort(), 30000); };
+  arm();
+  try {
+    const res = await fetch(url, { signal: control.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+    const reader = res.body.getReader(), chunks = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return new Blob(chunks);
+      arm();
+      chunks.push(value);
+      received += value.length;
+      say(`СКАЧИВАЕМ РАСПОЗНАВАНИЕ: ${(received / 1048576).toFixed(1)} МБ`);
+    }
+  } finally { clearTimeout(timer); }
+}
+
+async function loadNet(net, file) {
+  await mirrored(async (cdn) => {
+    const base = cdn + FACE + 'model/';
+    const manifest = JSON.parse(await (await download(base + file + '-weights_manifest.json')).text());
+    const map = {};
+    for (const group of manifest) {
+      const parts = [];
+      for (const path of group.paths) parts.push(await download(base + path));
+      Object.assign(map, faceapi.tf.io.decodeWeights(await new Blob(parts).arrayBuffer(), group.weights));
+    }
+    faceapi.nets[net].loadFromWeightMap(map);
+  });
+}
+
+async function boot() {
+  let step = 'Библиотеки';
+  try {
+    say('ШАГ 1 ИЗ 4: БИБЛИОТЕКИ…');
+    await mirrored((cdn) => loadScript(cdn + 'mqtt@5.10.1/dist/mqtt.min.js', 'mqtt'));
+    await mirrored((cdn) => loadScript(cdn + FACE + 'dist/face-api.js', 'faceapi'));
+    step = 'Камера';
+    say('ШАГ 2 ИЗ 4: РАЗРЕШИТЕ КАМЕРУ');
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error('откройте в Chrome или Safari');
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    await video.play();
+    step = 'Скачивание распознавания';
+    await loadNet('tinyFaceDetector', 'tiny_face_detector_model');
+    await loadNet('faceLandmark68Net', 'face_landmark_68_model');
+    await loadNet('faceRecognitionNet', 'face_recognition_model');
+    step = 'Запуск распознавания';
+    say('ШАГ 4 ИЗ 4: ПОДГОТОВКА…');
+    work.width = work.height = 320;
+    await faceapi.detectAllFaces(work, detector());
+    model = true;
+    $('createBtn').disabled = $('joinBtn').disabled = false;
+    render();
+  } catch (e) {
+    say(`ОШИБКА. ${step}: ${e.message || e}. НАЖМИТЕ СЮДА ДЛЯ ПОВТОРА`);
+    $('topBar').onclick = () => location.reload();
+  }
+}
+boot();
+</script>
+</body>
+</html>
