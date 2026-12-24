@@ -153,7 +153,7 @@ function enter(create) {
   $('createBtn').disabled = $('joinBtn').disabled = true;
   $('lobbyMsg').textContent = 'Подключаемся…';
   const sid = Math.random().toString(36).slice(2, 10);
-  const topic = (role) => `paparazzi-kr3ked/v13/${code}/${role}`;
+  const topic = (role) => `paparazzi-kr3ked/v14/${code}/${role}`;
   const c = client = mqtt.connect(BROKER, { clientId: 'pap-' + sid, clean: false, connectTimeout: 12000 });
   const pub = (e) => c.publish(topic(create ? 'guest' : 'host'), JSON.stringify({ ...e, sid }), { qos: 1 });
   const link = () => { conn = { open: true, send: pub }; online = true; render(); };
@@ -162,14 +162,27 @@ function enter(create) {
   setTimeout(() => {
     if (client !== c || (create ? ready : online)) return;
     lobbyFail(ready ? 'Комната не отвечает. Проверьте код и откройте игру у создателя.' : 'Нет связи с сервером broker.emqx.io');
-  }, 15000);
+  }, 40000);
 
+  c.on('offline', () => {
+    if (client === c && !online && create && ready) $('shootState').textContent = `КОД ${code}: НЕТ СВЯЗИ С СЕРВЕРОМ, ПЕРЕПОДКЛЮЧАЕМСЯ…`;
+  });
   c.on('connect', () => {
-    if (ready) return;
+    if (ready) return render();
     c.subscribe(topic(create ? 'host' : 'guest'), { qos: 1 }, (err) => {
       if (err) return lobbyFail('Сервер отклонил подключение');
       ready = true; room = code; me = create ? 1 : 2;
-      if (!create) pub({ type: 'hello' });
+      if (!create) {
+        // Повторяем приветствие, пока создатель не ответит
+        let tries = 0;
+        const knock = () => {
+          if (client !== c || online) return;
+          $('lobbyMsg').textContent = `Сервер найден. Стучимся в комнату ${code}: попытка ${++tries}…`;
+          pub({ type: 'hello' });
+          setTimeout(knock, 3000);
+        };
+        knock();
+      }
       render();
     });
   });
@@ -177,7 +190,7 @@ function enter(create) {
     if (client !== c) return;
     const e = JSON.parse(data);
     if (create && e.type === 'hello') {
-      if (e.sid === other) return;
+      if (e.sid === other) return pub({ type: 'welcome', to: e.sid });
       other = e.sid; clearTimeout(finishId); state = fresh();
       link(); pub({ type: 'welcome', to: e.sid });
     } else if (!create && e.type === 'welcome') {
@@ -198,11 +211,11 @@ function render() {
   $('stage').classList.toggle('hidden', inRoom && phase === 'results');
   $('cards').classList.toggle('hidden', phase !== 'reg');
   $('stopBtn').classList.toggle('hidden', phase !== 'match');
-  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v13' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
+  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v14' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
 
   const now = Date.now();
   $('topBar').textContent = phase === 'reg' ? `КОМНАТА ${room} · ВЫ — ИГРОК ${me}`
-    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v13`;
+    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v14`;
 
   for (const id of [1, 2]) {
     $('img' + id).classList.toggle('hidden', !refs[id]);
@@ -406,25 +419,4 @@ async function boot() {
     step = 'Камера';
     say('ШАГ 2 ИЗ 4: РАЗРЕШИТЕ КАМЕРУ');
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('откройте в Chrome или Safari');
-    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    await video.play();
-    step = 'Скачивание распознавания';
-    await loadNet('tinyFaceDetector', 'tiny_face_detector_model');
-    await loadNet('faceLandmark68Net', 'face_landmark_68_model');
-    await loadNet('faceRecognitionNet', 'face_recognition_model');
-    step = 'Запуск распознавания';
-    say('ШАГ 4 ИЗ 4: ПОДГОТОВКА…');
-    work.width = work.height = 320;
-    await faceapi.detectAllFaces(work, detector());
-    model = true;
-    $('createBtn').disabled = $('joinBtn').disabled = false;
-    render();
-  } catch (e) {
-    say(`ОШИБКА. ${step}: ${e.message || e}. НАЖМИТЕ СЮДА ДЛЯ ПОВТОРА`);
-    $('topBar').onclick = () => location.reload();
-  }
-}
-boot();
-</script>
-</body>
-</html>
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, wid
