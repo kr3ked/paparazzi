@@ -14,9 +14,9 @@ button { appearance: none; -webkit-appearance: none; touch-action: manipulation;
 button.active { background: var(--ink); color: var(--paper); }
 button:disabled { opacity: .4; }
 button.primary { width: 100%; min-height: 50px; background: var(--red); border-color: var(--red); color: #fff; font-size: 18px; }
-#stage { position: relative; width: calc(100% - 20px); max-width: 500px; height: 46vh; height: 46dvh; min-height: 260px; margin: 8px auto 0; overflow: hidden; background: var(--viewfinder); border: 2px solid var(--ink); }
-/* contain: игрок видит ровно тот кадр, который анализируется */
-#video { width: 100%; height: 100%; display: block; object-fit: contain; }
+#stage { position: relative; width: calc(100% - 20px); max-width: 500px; aspect-ratio: 1 / 1; margin: 8px auto 0; overflow: hidden; background: var(--viewfinder); border: 2px solid var(--ink); }
+/* Квадрат: анализируется та же центральная часть кадра, что видна игроку */
+#video { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: cover; }
 #stage::before { content: "+"; position: absolute; inset: 14px; z-index: 2; pointer-events: none; display: flex; align-items: center; justify-content: center; color: #fff; font: 32px monospace;
   --c: linear-gradient(#fff, #fff);
   background: var(--c) left top/26px 2px, var(--c) left top/2px 26px, var(--c) right top/26px 2px, var(--c) right top/2px 26px, var(--c) left bottom/26px 2px, var(--c) left bottom/2px 26px, var(--c) right bottom/26px 2px, var(--c) right bottom/2px 26px;
@@ -153,7 +153,7 @@ function enter(create) {
   $('createBtn').disabled = $('joinBtn').disabled = true;
   $('lobbyMsg').textContent = 'Подключаемся…';
   const sid = Math.random().toString(36).slice(2, 10);
-  const topic = (role) => `paparazzi-kr3ked/v12/${code}/${role}`;
+  const topic = (role) => `paparazzi-kr3ked/v13/${code}/${role}`;
   const c = client = mqtt.connect(BROKER, { clientId: 'pap-' + sid, clean: false, connectTimeout: 12000 });
   const pub = (e) => c.publish(topic(create ? 'guest' : 'host'), JSON.stringify({ ...e, sid }), { qos: 1 });
   const link = () => { conn = { open: true, send: pub }; online = true; render(); };
@@ -198,11 +198,11 @@ function render() {
   $('stage').classList.toggle('hidden', inRoom && phase === 'results');
   $('cards').classList.toggle('hidden', phase !== 'reg');
   $('stopBtn').classList.toggle('hidden', phase !== 'match');
-  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v12' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
+  if (!inRoom) { $('topBar').textContent = model ? 'ПАПАРАЦЦИ · v13' : 'ПАПАРАЦЦИ — ЗАГРУЗКА…'; return; }
 
   const now = Date.now();
   $('topBar').textContent = phase === 'reg' ? `КОМНАТА ${room} · ВЫ — ИГРОК ${me}`
-    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v12`;
+    : `И1 ${scores[1]} : ${scores[2]} И2 · ${phase === 'match' ? 'ДО ' + CFG.goal : 'ФИНАЛ'} · ВЫ — И${me} · v13`;
 
   for (const id of [1, 2]) {
     $('img' + id).classList.toggle('hidden', !refs[id]);
@@ -247,10 +247,9 @@ const faceDist = (face, id) => faceapi.euclideanDistance(face.descriptor, state.
 async function grabFrame() {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) throw new Error('камера ещё не готова');
-  const scale = Math.min(1, 1280 / Math.max(vw, vh));
-  work.width = Math.round(vw * scale);
-  work.height = Math.round(vh * scale);
-  ctx.drawImage(video, 0, 0, work.width, work.height);
+  const side = Math.min(vw, vh);
+  work.width = work.height = Math.min(side, 1280);
+  ctx.drawImage(video, (vw - side) / 2, (vh - side) / 2, side, side, 0, 0, work.width, work.height);
   const small = document.createElement('canvas');
   small.width = Math.round(work.width / 2);
   small.height = Math.round(work.height / 2);
@@ -418,14 +417,4 @@ async function boot() {
     work.width = work.height = 320;
     await faceapi.detectAllFaces(work, detector());
     model = true;
-    $('createBtn').disabled = $('joinBtn').disabled = false;
-    render();
-  } catch (e) {
-    say(`ОШИБКА. ${step}: ${e.message || e}. НАЖМИТЕ СЮДА ДЛЯ ПОВТОРА`);
-    $('topBar').onclick = () => location.reload();
-  }
-}
-boot();
-</script>
-</body>
-</html>
+    $('createBtn').disabled = $('joinBtn').disabled = fal
